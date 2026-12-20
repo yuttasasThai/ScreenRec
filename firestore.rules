@@ -1,0 +1,137 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable hardened helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'yuttasas.54@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidBranch(data, docSlug) {
+      return data.keys().hasAll([
+          'name',
+          'slug',
+          'username',
+          'passwordHash',
+          'passwordSalt',
+          'createdAt',
+          'updatedAt',
+          'expiresAtMs',
+          'forcedExpired',
+          'note',
+          'ownerUid'
+        ]) &&
+        data.keys().hasOnly([
+          'name',
+          'slug',
+          'username',
+          'passwordHash',
+          'passwordSalt',
+          'createdAt',
+          'updatedAt',
+          'expiresAtMs',
+          'forcedExpired',
+          'note',
+          'ownerUid'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.slug is string && data.slug == docSlug &&
+        data.slug.size() >= 3 && data.slug.size() <= 48 &&
+        data.slug.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.username is string && data.username.size() >= 1 && data.username.size() <= 48 &&
+        data.passwordHash is string && data.passwordHash.size() <= 128 &&
+        data.passwordSalt is string && data.passwordSalt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.expiresAtMs is number &&
+        data.expiresAtMs >= 0 &&
+        data.expiresAtMs <= 4102444800000 &&
+        data.forcedExpired is bool &&
+        data.note is string && data.note.size() <= 200 &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['role', 'createdAt']) &&
+        data.keys().hasOnly(['role', 'createdAt']) &&
+        data.role is string && data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // Trusted Admin role collection
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isBootstrappedAdmin() &&
+        isValidAdminMember(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(uid) && isBootstrappedAdmin();
+    }
+
+    // Branch links collection (real-time expiry synced to all devices)
+    match /branches/{slug} {
+      // Branch user may fetch ONLY the single document matching the exact link slug they opened
+      allow get: if isValidId(slug);
+
+      // Listing all branches is strictly Admin-only (never delegated to client)
+      allow list: if isAdmin();
+
+      // Admin-only create with strict blueprint, owner UID match, and server timestamps
+      allow create: if isAdmin() &&
+        isValidId(slug) &&
+        isValidBranch(incoming(), slug) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Admin-only action-based updates with immutable owner/slug/createdAt and server updatedAt
+      allow update: if isAdmin() &&
+        isValidId(slug) &&
+        isValidBranch(incoming(), slug) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().slug == existing().slug &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['forcedExpired', 'expiresAtMs', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'passwordSalt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'note', 'expiresAtMs', 'forcedExpired', 'passwordHash', 'passwordSalt', 'updatedAt'])
+        );
+
+      // Admin-only delete
+      allow delete: if isAdmin() && isValidId(slug);
+    }
+  }
+}

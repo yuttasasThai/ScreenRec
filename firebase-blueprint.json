@@ -1,0 +1,109 @@
+{
+  "entities": {
+    "Branch": {
+      "title": "Branch",
+      "description": "A shareable branch access link managed by Admin with real-time expiration and hashed credentials.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name of the branch",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "slug": {
+          "type": "string",
+          "description": "Unique URL slug matching the document ID",
+          "minLength": 3,
+          "maxLength": 48,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Branch login username",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Salted SHA-256 hex digest of branch password",
+          "maxLength": 128
+        },
+        "passwordSalt": {
+          "type": "string",
+          "description": "Random hex salt for password hashing",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when branch was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when branch was last modified"
+        },
+        "expiresAtMs": {
+          "type": "number",
+          "description": "Unix epoch timestamp in milliseconds when link expires"
+        },
+        "forcedExpired": {
+          "type": "boolean",
+          "description": "When true, immediately locks branch link in real time"
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional note for Admin",
+          "maxLength": 200
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the Admin who created this branch",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "name",
+        "slug",
+        "username",
+        "passwordHash",
+        "passwordSalt",
+        "createdAt",
+        "updatedAt",
+        "expiresAtMs",
+        "forcedExpired",
+        "note",
+        "ownerUid"
+      ]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Trusted Admin role marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "maxLength": 16
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/branches/{slug}": {
+      "schema": { "$ref": "#/entities/Branch" },
+      "description": "Branch link records with real-time expiry control. Single-doc get by exact slug for branch login; list/create/update/delete strictly Admin-only."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Trusted admin role records keyed by Firebase Auth UID."
+    }
+  }
+}

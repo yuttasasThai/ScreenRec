@@ -1,0 +1,6 @@
+{
+  "name": "views rec.",
+  "description": "โปรแกรมบันทึกวีดีโอแบบแบ่งครึ่งหน้าจอซ้าย-ขวา โหลดคลิปคู่กับกล้องหน้าหรือกล้องหลังแล้วกดบันทึกได้ทันที",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
