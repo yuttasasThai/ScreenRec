@@ -2091,6 +2091,7 @@ export default function App() {
           cloudError={branchStore.cloudError}
           legacyLocalCount={branchStore.legacyLocalCount}
           onConnectGoogle={branchStore.connectAdminGoogle}
+          onConnectGoogleRedirect={branchStore.connectAdminGoogleRedirect}
           onDisconnectGoogle={branchStore.disconnectAdminGoogle}
           onMigrateLegacy={branchStore.migrateLegacyBranchesToCloud}
           onCreateBranch={branchStore.createBranch}

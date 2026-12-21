@@ -1,5 +1,5 @@
 export const APP_NAME = 'views rec.';
-export const APP_VERSION = 'v1.14.2';
+export const APP_VERSION = 'v1.15.0';
 export const APP_BUILD_DATE = '2026-12-21';
 export const APP_CREDIT = 'สร้างสรรโดย ช่างหน่อยชุมแพ 0992256601';
 
@@ -10,6 +10,12 @@ export interface ChangelogEntry {
 }
 
 export const APP_CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.15.0',
+    date: '2026-12-21',
+    summary:
+      'เพิ่มปุ่มเข้าสู่ระบบ Google แบบมือถือ (Redirect) พร้อมแสดงสาเหตุจริงเมื่อเชื่อมต่อไม่ได้ (เช่น โดเมน Vercel ยังไม่ได้เพิ่มใน Firebase Authorized domains) และปุ่มคัดลอกโดเมน เพื่อเปิดฟอร์มสร้างลิงก์สำหรับ User บนหน้าแอดมินได้ทันที',
+  },
   {
     version: 'v1.14.2',
     date: '2026-12-21',
