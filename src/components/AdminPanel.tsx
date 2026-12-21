@@ -60,6 +60,7 @@ interface AdminPanelProps {
   cloudError: string | null;
   legacyLocalCount: number;
   onConnectGoogle: () => Promise<{ ok: boolean; error?: string }>;
+  onConnectGoogleRedirect?: () => Promise<{ ok: boolean; error?: string }>;
   onDisconnectGoogle: () => Promise<void>;
   onMigrateLegacy: () => Promise<number>;
   onCreateBranch: (input: CreateBranchInput) => Promise<BranchRecord>;
@@ -130,6 +131,7 @@ export function AdminPanel({
   cloudError,
   legacyLocalCount,
   onConnectGoogle,
+  onConnectGoogleRedirect,
   onDisconnectGoogle,
   onMigrateLegacy,
   onCreateBranch,
@@ -595,17 +597,64 @@ export function AdminPanel({
                 </p>
               )}
 
-              <button
-                type="button"
-                onClick={handleConnectGoogle}
-                disabled={connectingGoogle}
-                className="min-h-[42px] px-5 inline-flex items-center gap-2 rounded-xl bg-[#f4f4f6] hover:bg-white text-[#0c0c0e] text-sm font-semibold transition-colors disabled:opacity-50"
-              >
-                <Cloud className="w-4 h-4" />
-                <span>
-                  {connectingGoogle ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อ Google (yuttasas.54@gmail.com)'}
-                </span>
-              </button>
+              <p className="text-[11px] text-[#8e8e9c] leading-relaxed">
+                เมื่อเชื่อมต่อ Google สำเร็จ หน้านี้จะเปิด{' '}
+                <strong className="text-[#e4e4ea]">ฟอร์มสร้างลิงก์สำหรับ User</strong>{' '}
+                และตารางจัดการวันหมดอายุสาขาให้ใช้งานทันที
+              </p>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleConnectGoogle}
+                  disabled={connectingGoogle}
+                  className="min-h-[42px] px-5 inline-flex items-center gap-2 rounded-xl bg-[#f4f4f6] hover:bg-white text-[#0c0c0e] text-sm font-semibold transition-colors disabled:opacity-50"
+                >
+                  <Cloud className="w-4 h-4 shrink-0" />
+                  <span>
+                    {connectingGoogle ? 'กำลังเชื่อมต่อ...' : 'เชื่อมต่อ Google (yuttasas.54@gmail.com)'}
+                  </span>
+                </button>
+
+                {onConnectGoogleRedirect && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setConnectingGoogle(true);
+                      setLocalAuthError(null);
+                      const res = await onConnectGoogleRedirect();
+                      if (!res.ok) {
+                        setConnectingGoogle(false);
+                        if (res.error) setLocalAuthError(res.error);
+                      }
+                    }}
+                    disabled={connectingGoogle}
+                    className="min-h-[42px] px-4 inline-flex items-center gap-2 rounded-xl bg-[#1f1f2b] hover:bg-[#2a2a3a] border border-[#343446] text-[#e4e4ea] text-xs font-medium transition-colors disabled:opacity-50"
+                  >
+                    <span>เข้าสู่ระบบแบบมือถือ (Redirect)</span>
+                  </button>
+                )}
+              </div>
+
+              {typeof window !== 'undefined' && window.location.hostname && (
+                <div className="pt-3 border-t border-[#262634] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#9898a3]">
+                  <span className="break-all">
+                    โดเมนเว็บนี้:{' '}
+                    <span className="font-mono text-[#e4e4ea]">{window.location.hostname}</span>{' '}
+                    (ต้องเพิ่มใน Firebase → Authentication → Settings → Authorized domains)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(window.location.hostname).catch(() => {});
+                      setCopiedKey('auth-domain');
+                    }}
+                    className="min-h-[30px] px-2.5 rounded-lg bg-[#222230] hover:bg-[#2c2c3e] border border-[#343446] text-[#e4e4ea] text-[11px] font-medium whitespace-nowrap shrink-0"
+                  >
+                    {copiedKey === 'auth-domain' ? 'คัดลอกแล้ว' : 'คัดลอกโดเมน'}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <div className="px-3.5 py-2.5 rounded-xl bg-[#131e19] border border-[#244435] flex flex-wrap items-center justify-between gap-2 text-xs">
