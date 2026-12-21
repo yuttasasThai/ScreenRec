@@ -1,4 +1,4 @@
-# views rec. (`v1.8.0`)
+# views rec. (`v1.14.2`)
 
 โปรแกรมบันทึกวีดีโอแบบแบ่งครึ่งหน้าจอซ้าย-ขวา (โหลดคลิปวีดีโอคู่กับกล้องหน้า/หลัง พร้อมกล้องลอย บันทึกหน้าจอ ปรับความละเอียดได้ ซิงก์ลิงก์สาขา Real-time ผ่าน Firebase Cloud Firestore รองรับโหมดแอดมินกดหมดอายุเอง และรองรับ PWA ติดตั้งเป็นทางลัดบนหน้าจอมือถือ)
 
@@ -71,6 +71,7 @@ npm run release:minor  # รันเลขเวอร์ชันรอง (�
 #### `src/components/`
 - `AdminAuthModal.tsx`
 - `AdminPanel.tsx`
+- `AudioMixerModal.tsx`
 - `BranchAccessGate.tsx`
 - `CameraPane.tsx`
 - `ClipPane.tsx`
@@ -78,6 +79,7 @@ npm run release:minor  # รันเลขเวอร์ชันรอง (�
 - `ErrorBoundary.tsx`
 - `ExpiryAlertPopup.tsx`
 - `FloatingCameraWindow.tsx`
+- `FloatingVideoWindow.tsx`
 - `PreviewModal.tsx`
 - `PWAInstallButton.tsx`
 - `ResolutionModal.tsx`
