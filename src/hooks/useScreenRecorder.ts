@@ -5,6 +5,8 @@ import { buildRecordingFilename, getBestSupportedMimeType } from '../utils/media
 interface UseScreenRecorderOptions {
   cameraStream: MediaStream | null;
   micEnabled: boolean;
+  micVolume?: number;
+  screenAudioVolume?: number;
   targetFps?: number;
   videoBitrate?: number;
   onBeforeRecordStart: () => void;
@@ -25,6 +27,8 @@ interface UseScreenRecorderResult {
 export function useScreenRecorder({
   cameraStream,
   micEnabled,
+  micVolume = 1,
+  screenAudioVolume = 1,
   targetFps = 30,
   videoBitrate = 2_500_000,
   onBeforeRecordStart,
@@ -42,6 +46,28 @@ export function useScreenRecorder({
   const timerRef = useRef<number | null>(null);
   const startedAtRef = useRef<number>(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const micGainRef = useRef<GainNode | null>(null);
+  const screenGainRef = useRef<GainNode | null>(null);
+
+  useEffect(() => {
+    if (micGainRef.current && audioCtxRef.current) {
+      micGainRef.current.gain.setTargetAtTime(
+        micEnabled ? Math.max(0, micVolume) : 0,
+        audioCtxRef.current.currentTime,
+        0.02
+      );
+    }
+  }, [micEnabled, micVolume]);
+
+  useEffect(() => {
+    if (screenGainRef.current && audioCtxRef.current) {
+      screenGainRef.current.gain.setTargetAtTime(
+        Math.max(0, screenAudioVolume),
+        audioCtxRef.current.currentTime,
+        0.02
+      );
+    }
+  }, [screenAudioVolume]);
 
   const isSupported =
     typeof navigator !== 'undefined' &&
@@ -64,6 +90,8 @@ export function useScreenRecorder({
       audioCtxRef.current.close().catch(() => {});
       audioCtxRef.current = null;
     }
+    micGainRef.current = null;
+    screenGainRef.current = null;
   }, []);
 
   const stopScreenRecording = useCallback(() => {
@@ -119,12 +147,11 @@ export function useScreenRecorder({
 
       const outputTracks: MediaStreamTrack[] = [videoTrack];
 
-      // Mix screen/tab audio + microphone audio (if available & enabled)
+      // Mix screen/tab audio + microphone audio with independent GainNodes
       const screenAudioTracks = displayStream.getAudioTracks();
-      const micAudioTracks =
-        micEnabled && cameraStream ? cameraStream.getAudioTracks() : [];
+      const micAudioTracks = cameraStream ? cameraStream.getAudioTracks() : [];
 
-      if (screenAudioTracks.length > 0 && micAudioTracks.length > 0) {
+      if (screenAudioTracks.length > 0 || micAudioTracks.length > 0) {
         const AudioCtx =
           window.AudioContext ||
           (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -135,21 +162,31 @@ export function useScreenRecorder({
           }
           const dest = ctx.createMediaStreamDestination();
 
-          const screenSrc = ctx.createMediaStreamSource(new MediaStream(screenAudioTracks));
-          screenSrc.connect(dest);
+          if (screenAudioTracks.length > 0) {
+            const screenSrc = ctx.createMediaStreamSource(new MediaStream(screenAudioTracks));
+            const screenGain = ctx.createGain();
+            screenGain.gain.value = Math.max(0, screenAudioVolume);
+            screenSrc.connect(screenGain);
+            screenGain.connect(dest);
+            screenGainRef.current = screenGain;
+          }
 
-          const micSrc = ctx.createMediaStreamSource(new MediaStream(micAudioTracks));
-          micSrc.connect(dest);
+          if (micAudioTracks.length > 0) {
+            const micSrc = ctx.createMediaStreamSource(new MediaStream(micAudioTracks));
+            const micGain = ctx.createGain();
+            micGain.gain.value = micEnabled ? Math.max(0, micVolume) : 0;
+            micSrc.connect(micGain);
+            micGain.connect(dest);
+            micGainRef.current = micGain;
+          }
 
           audioCtxRef.current = ctx;
           dest.stream.getAudioTracks().forEach((t) => outputTracks.push(t));
-        } else {
+        } else if (screenAudioTracks.length > 0) {
           outputTracks.push(screenAudioTracks[0]);
+        } else if (micEnabled && micAudioTracks.length > 0) {
+          outputTracks.push(micAudioTracks[0]);
         }
-      } else if (screenAudioTracks.length > 0) {
-        outputTracks.push(screenAudioTracks[0]);
-      } else if (micAudioTracks.length > 0) {
-        outputTracks.push(micAudioTracks[0]);
       }
 
       const finalStream = new MediaStream(outputTracks);
@@ -271,10 +308,12 @@ export function useScreenRecorder({
     cleanupStreams,
     isSupported,
     micEnabled,
+    micVolume,
     onBeforeRecordStart,
     onRecordingError,
     onTakeCreated,
     onUnsupported,
+    screenAudioVolume,
     status,
     stopScreenRecording,
     stopTimer,
