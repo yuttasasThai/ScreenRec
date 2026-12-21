@@ -4,17 +4,31 @@ import {
   Columns2,
   FlipHorizontal2,
   Loader2,
+  Mic,
+  MicOff,
+  Minus,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   RotateCcw,
   SwitchCamera,
   Upload,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import type { CameraFacing, CameraStatus, FitMode, PipRect } from '../types/studio';
+import {
+  VIDEO_RES_ORDER,
+  VIDEO_RES_PRESETS,
+  type CameraFacing,
+  type CameraStatus,
+  type FitMode,
+  type PipRect,
+  type VideoResId,
+} from '../types/studio';
 
 interface FloatingCameraWindowProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -28,6 +42,14 @@ interface FloatingCameraWindowProps {
   titleLabel: string;
   zIndex?: number;
   containerRef: React.RefObject<HTMLDivElement | null>;
+  micEnabled?: boolean;
+  micVolume?: number;
+  cameraSpeakerVolume?: number;
+  fallbackResolution?: VideoResId;
+  onFallbackResolutionChange?: (res: VideoResId) => void;
+  onToggleMic?: () => void;
+  onMicVolumeChange?: (val: number) => void;
+  onCameraSpeakerVolumeChange?: (val: number) => void;
   onChangeRect: (next: PipRect) => void;
   onFocus?: () => void;
   onToggleMirror: () => void;
@@ -55,6 +77,14 @@ export function FloatingCameraWindow({
   titleLabel,
   zIndex = 20,
   containerRef,
+  micEnabled = true,
+  micVolume = 1,
+  cameraSpeakerVolume = 0,
+  fallbackResolution = 'vga',
+  onFallbackResolutionChange,
+  onToggleMic,
+  onMicVolumeChange,
+  onCameraSpeakerVolumeChange,
   onChangeRect,
   onFocus,
   onToggleMirror,
@@ -105,7 +135,7 @@ export function FloatingCameraWindow({
   }, [fallbackClipUrl, stream, usingFallback, videoRef]);
 
   const startPointerAction = (mode: 'move' | 'resize', e: React.PointerEvent<HTMLElement>) => {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button, input')) return;
 
     const stage = containerRef.current;
     if (!stage) return;
@@ -166,6 +196,15 @@ export function FloatingCameraWindow({
     e.stopPropagation();
     dragStateRef.current = null;
     setIsInteracting(false);
+  };
+
+  const nudgeSize = (delta: number) => {
+    onFocus?.();
+    const nextW = Math.max(MIN_SIZE, Math.min(MAX_SIZE, rect.w + delta));
+    const nextH = Math.max(MIN_SIZE, Math.min(MAX_SIZE, rect.h + delta));
+    const nextX = Math.max(0, Math.min(1 - nextW, rect.x));
+    const nextY = Math.max(0, Math.min(1 - nextH, rect.y));
+    onChangeRect({ x: nextX, y: nextY, w: nextW, h: nextH });
   };
 
   const handleFilePick = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -256,6 +295,36 @@ export function FloatingCameraWindow({
         </span>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => nudgeSize(-0.08)}
+            className="w-6 h-6 rounded-md bg-black/55 hover:bg-black/85 text-white flex items-center justify-center transition-colors"
+            title="ย่อหน้าต่าง"
+            aria-label={`ย่อหน้าต่าง${titleLabel}`}
+          >
+            <Minus className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => nudgeSize(0.08)}
+            className="w-6 h-6 rounded-md bg-black/55 hover:bg-black/85 text-white flex items-center justify-center transition-colors"
+            title="ขยายหน้าต่าง"
+            aria-label={`ขยายหน้าต่าง${titleLabel}`}
+          >
+            <Plus className="w-3 h-3" />
+          </button>
+          {onCaptureFallbackFile && (
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="h-6 px-1.5 rounded-md bg-[#2a1f10]/90 hover:bg-[#3b2c15] border border-[#614722] text-[#fde68a] flex items-center gap-0.5 text-[9px] font-medium transition-colors whitespace-nowrap"
+              title="เปลี่ยนจากกล้องเป็นวีดีโอ"
+              aria-label={`เปลี่ยน${titleLabel}เป็นวีดีโอ`}
+            >
+              <Upload className="w-2.5 h-2.5 shrink-0" />
+              <span className="hidden sm:inline">วีดีโอ</span>
+            </button>
+          )}
           {usingFallback && onClearFallbackClip && (
             <button
               type="button"
@@ -316,29 +385,132 @@ export function FloatingCameraWindow({
         </div>
       </div>
 
-      {/* Playback controls when displaying a captured/loaded fallback video clip */}
-      {usingFallback && (
-        <div className="absolute left-1.5 bottom-1.5 flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={toggleFallbackPlay}
-            className="w-7 h-7 rounded-lg bg-black/65 hover:bg-black/85 text-white flex items-center justify-center transition-colors"
-            aria-label={fallbackPlaying ? 'หยุดชั่วคราว' : 'เล่น'}
-          >
-            {fallbackPlaying ? (
-              <Pause className="w-3.5 h-3.5 fill-current" />
-            ) : (
-              <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={restartFallback}
-            className="w-7 h-7 rounded-lg bg-black/65 hover:bg-black/85 text-white flex items-center justify-center transition-colors"
-            aria-label="เล่นใหม่"
-          >
-            <RotateCcw className="w-3 h-3" />
-          </button>
+      {/* Playback & audio controls inside floating camera window */}
+      {(usingFallback || (status === 'active' && (onMicVolumeChange || onCameraSpeakerVolumeChange))) && (
+        <div className="absolute left-1.5 bottom-1.5 right-9 flex flex-col gap-1 bg-black/55 backdrop-blur-sm rounded-lg p-1">
+          {usingFallback && (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={toggleFallbackPlay}
+                className="w-6 h-6 rounded-md bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors shrink-0"
+                aria-label={fallbackPlaying ? 'หยุดชั่วคราว' : 'เล่น'}
+              >
+                {fallbackPlaying ? (
+                  <Pause className="w-3 h-3 fill-current" />
+                ) : (
+                  <Play className="w-3 h-3 fill-current ml-0.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={restartFallback}
+                className="w-6 h-6 rounded-md hover:bg-white/15 text-white flex items-center justify-center transition-colors shrink-0"
+                aria-label="เล่นใหม่"
+              >
+                <RotateCcw className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+
+          {status === 'active' && onMicVolumeChange && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={onToggleMic}
+                className="text-white/90 hover:text-white shrink-0"
+                aria-label={micEnabled && micVolume > 0 ? 'ปิดเสียงไมค์กล้อง' : 'เปิดเสียงไมค์กล้อง'}
+              >
+                {micEnabled && micVolume > 0 ? (
+                  <Mic className="w-3 h-3 text-[#22c55e]" />
+                ) : (
+                  <MicOff className="w-3 h-3 text-[#f87171]" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={200}
+                step={5}
+                value={micEnabled ? Math.round(micVolume * 100) : 0}
+                onChange={(e) => {
+                  const pct = Number(e.target.value);
+                  if (!micEnabled && pct > 0) onToggleMic?.();
+                  onMicVolumeChange(pct / 100);
+                }}
+                aria-label={`ระดับเสียงไมค์${titleLabel}`}
+                className="flex-1 min-w-[36px] h-1.5 rounded-lg bg-white/25 accent-[#22c55e] cursor-pointer touch-auto"
+              />
+              <span className="font-mono text-[9px] tabular-nums text-white/90 w-8 text-right shrink-0">
+                {micEnabled ? Math.round(micVolume * 100) : 0}%
+              </span>
+            </div>
+          )}
+
+          {onCameraSpeakerVolumeChange && (
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onCameraSpeakerVolumeChange(cameraSpeakerVolume > 0 ? 0 : 0.6)}
+                className="text-white/90 hover:text-white shrink-0"
+                aria-label={cameraSpeakerVolume > 0 ? 'ปิดลำโพงกล้อง' : 'เปิดลำโพงกล้อง'}
+              >
+                {cameraSpeakerVolume > 0 ? (
+                  <Volume2 className="w-3 h-3 text-[#f59e0b]" />
+                ) : (
+                  <VolumeX className="w-3 h-3 text-white/60" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={Math.round(cameraSpeakerVolume * 100)}
+                onChange={(e) => onCameraSpeakerVolumeChange(Number(e.target.value) / 100)}
+                aria-label={`ระดับเสียงลำโพง${titleLabel}`}
+                className="flex-1 min-w-[36px] h-1.5 rounded-lg bg-white/25 accent-[#f59e0b] cursor-pointer touch-auto"
+              />
+              <span className="font-mono text-[9px] tabular-nums text-white/90 w-8 text-right shrink-0">
+                {Math.round(cameraSpeakerVolume * 100)}%
+              </span>
+            </div>
+          )}
+
+          {usingFallback && onFallbackResolutionChange && (
+            <div
+              className="flex items-center gap-0.5 overflow-x-auto"
+              role="group"
+              aria-label={`ความละเอียดคลิปแทน${titleLabel}`}
+            >
+              {VIDEO_RES_ORDER.map((opt) => {
+                const active = fallbackResolution === opt;
+                return (
+                  <button
+                    key={opt}
+                    type="button"
+                    onClick={() => onFallbackResolutionChange(opt)}
+                    className={`flex-1 min-w-[24px] h-4 px-0.5 rounded font-mono text-[8px] font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-[#f59e0b] text-[#0c0c0e]'
+                        : 'bg-white/10 text-white/75 hover:bg-white/20'
+                    }`}
+                  >
+                    {VIDEO_RES_PRESETS[opt].label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Live size readout while moving/resizing */}
+      {isInteracting && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <span className="px-2 py-0.5 rounded-md bg-black/75 border border-white/20 font-mono text-[10px] tabular-nums text-white">
+            {Math.round(rect.w * 100)}% × {Math.round(rect.h * 100)}%
+          </span>
         </div>
       )}
 
@@ -363,24 +535,26 @@ export function FloatingCameraWindow({
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-1">
-            {status === 'error' && onCaptureFallbackFile && (
+            {onCaptureFallbackFile && (
               <>
-                <button
-                  type="button"
-                  onClick={() => captureInputRef.current?.click()}
-                  className="min-h-[28px] px-2.5 rounded-lg bg-[#f4f4f6] hover:bg-white text-[#0c0c0e] text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
-                >
-                  <Video className="w-3 h-3" />
-                  <span>ถ่าย{titleLabel}</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   className="min-h-[28px] px-2 rounded-lg bg-[#23232e] hover:bg-[#2f2f3c] text-[#f4f4f6] text-[10px] font-medium inline-flex items-center gap-1 whitespace-nowrap"
                 >
-                  <Upload className="w-3 h-3" />
-                  <span>เลือกคลิป</span>
+                  <Upload className="w-3 h-3 text-[#38bdf8]" />
+                  <span>วีดีโอแทนกล้อง</span>
                 </button>
+                {status === 'error' && (
+                  <button
+                    type="button"
+                    onClick={() => captureInputRef.current?.click()}
+                    className="min-h-[28px] px-2.5 rounded-lg bg-[#f4f4f6] hover:bg-white text-[#0c0c0e] text-[10px] font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <Video className="w-3 h-3" />
+                    <span>ถ่าย{titleLabel}</span>
+                  </button>
+                )}
               </>
             )}
 

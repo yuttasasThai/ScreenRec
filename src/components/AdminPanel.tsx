@@ -174,7 +174,63 @@ export function AdminPanel({
   const [localAuthError, setLocalAuthError] = useState<string | null>(null);
   const [releaseMeta, setReleaseMeta] = useState<LatestReleaseMeta | null>(null);
   const [releaseLoadError, setReleaseLoadError] = useState(false);
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
+  const [releaseDownloadError, setReleaseDownloadError] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleDownloadReleaseFile = async (
+    url: string,
+    filename: string,
+    kind: 'zip' | 'text'
+  ) => {
+    if (downloadingFile) return;
+    setDownloadingFile(filename);
+    setReleaseDownloadError(null);
+    try {
+      const separator = url.includes('?') ? '&' : '?';
+      const res = await fetch(`${url}${separator}t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { Accept: kind === 'zip' ? 'application/zip, application/octet-stream' : 'text/plain' },
+      });
+      if (!res.ok) {
+        throw new Error(`ไม่พบไฟล์ (${res.status})`);
+      }
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        throw new Error('เซิร์ฟเวอร์ส่งหน้า HTML กลับมาแทนไฟล์แพ็กเกจ กรุณารีเฟรชหน้าแล้วลองใหม่');
+      }
+      const buffer = await res.arrayBuffer();
+      if (buffer.byteLength === 0) {
+        throw new Error('ไฟล์มีขนาดว่างเปล่า');
+      }
+      if (kind === 'zip') {
+        const bytes = new Uint8Array(buffer);
+        // Valid ZIP archives must start with "PK" (0x50, 0x4B)
+        if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+          throw new Error('ไฟล์ที่ได้รับไม่ใช่ไฟล์ ZIP ที่ถูกต้อง (ป้องกันการบันทึกเป็น .html)');
+        }
+      }
+      const mimeType =
+        kind === 'zip' ? 'application/zip' : 'text/plain;charset=utf-8';
+      const blob = new Blob([buffer], { type: mimeType });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      setStatusNotice(`ดาวน์โหลด ${filename} เรียบร้อยแล้ว`);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'ไม่สามารถดาวน์โหลดไฟล์ได้ กรุณาลองใหม่อีกครั้ง';
+      setReleaseDownloadError(msg);
+    } finally {
+      setDownloadingFile(null);
+    }
+  };
 
   // Load latest release package metadata when Admin panel opens
   useEffect(() => {
@@ -1312,62 +1368,111 @@ export function AdminPanel({
 
             {releaseMeta ? (
               <>
+                {releaseDownloadError && (
+                  <div className="px-3 py-2 rounded-lg bg-[#2a1719] border border-[#522327] text-[#fecaca] text-xs">
+                    {releaseDownloadError}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-                  <a
-                    href={releaseMeta.full.url}
-                    download={releaseMeta.full.filename}
-                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#ef4444] hover:bg-[#dc2626] text-white flex items-center gap-2.5 transition-colors"
+                  <button
+                    type="button"
+                    disabled={downloadingFile !== null}
+                    onClick={() =>
+                      handleDownloadReleaseFile(
+                        releaseMeta.full.url,
+                        releaseMeta.full.filename,
+                        'zip'
+                      )
+                    }
+                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#ef4444] hover:bg-[#dc2626] disabled:opacity-60 text-white flex items-center gap-2.5 transition-colors text-left"
                   >
                     <Download className="w-4 h-4 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">ไฟล์เต็ม (Full ZIP)</div>
+                      <div className="text-xs font-semibold truncate">
+                        {downloadingFile === releaseMeta.full.filename
+                          ? 'กำลังดาวน์โหลด...'
+                          : 'ไฟล์เต็ม (Full ZIP)'}
+                      </div>
                       <div className="text-[10px] text-white/85 font-mono truncate">
                         {releaseMeta.full.fileCount ?? 0} ไฟล์ · {releaseMeta.full.sizeKb} KB
                       </div>
                     </div>
-                  </a>
+                  </button>
 
-                  <a
-                    href={releaseMeta.patchZip.url}
-                    download={releaseMeta.patchZip.filename}
-                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1a2b20] hover:bg-[#233b2c] border border-[#2f5e40] text-[#86efac] flex items-center gap-2.5 transition-colors"
+                  <button
+                    type="button"
+                    disabled={downloadingFile !== null}
+                    onClick={() =>
+                      handleDownloadReleaseFile(
+                        releaseMeta.patchZip.url,
+                        releaseMeta.patchZip.filename,
+                        'zip'
+                      )
+                    }
+                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1a2b20] hover:bg-[#233b2c] disabled:opacity-60 border border-[#2f5e40] text-[#86efac] flex items-center gap-2.5 transition-colors text-left"
                   >
                     <Download className="w-4 h-4 shrink-0" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">ไฟล์ Patch (ZIP)</div>
+                      <div className="text-xs font-semibold truncate">
+                        {downloadingFile === releaseMeta.patchZip.filename
+                          ? 'กำลังดาวน์โหลด...'
+                          : 'ไฟล์ Patch (ZIP)'}
+                      </div>
                       <div className="text-[10px] text-[#bbf7d0]/80 font-mono truncate">
                         {releaseMeta.patchZip.fileCount ?? 0} ไฟล์ · {releaseMeta.patchZip.sizeKb} KB
                       </div>
                     </div>
-                  </a>
+                  </button>
 
-                  <a
-                    href={releaseMeta.patchDiff.url}
-                    download={releaseMeta.patchDiff.filename}
-                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1b1b26] hover:bg-[#252534] border border-[#2f2f40] text-[#e4e4ea] flex items-center gap-2.5 transition-colors"
+                  <button
+                    type="button"
+                    disabled={downloadingFile !== null}
+                    onClick={() =>
+                      handleDownloadReleaseFile(
+                        releaseMeta.patchDiff.url,
+                        releaseMeta.patchDiff.filename,
+                        'text'
+                      )
+                    }
+                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1b1b26] hover:bg-[#252534] disabled:opacity-60 border border-[#2f2f40] text-[#e4e4ea] flex items-center gap-2.5 transition-colors text-left"
                   >
                     <FileDiff className="w-4 h-4 shrink-0 text-[#9fb2dc]" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">ไฟล์ Diff (.patch)</div>
+                      <div className="text-xs font-semibold truncate">
+                        {downloadingFile === releaseMeta.patchDiff.filename
+                          ? 'กำลังดาวน์โหลด...'
+                          : 'ไฟล์ Diff (.patch)'}
+                      </div>
                       <div className="text-[10px] text-[#9898a3] font-mono truncate">
                         Unified Diff · {releaseMeta.patchDiff.sizeKb} KB
                       </div>
                     </div>
-                  </a>
+                  </button>
 
-                  <a
-                    href={releaseMeta.manifest.url}
-                    download={releaseMeta.manifest.filename}
-                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1b1b26] hover:bg-[#252534] border border-[#2f2f40] text-[#e4e4ea] flex items-center gap-2.5 transition-colors"
+                  <button
+                    type="button"
+                    disabled={downloadingFile !== null}
+                    onClick={() =>
+                      handleDownloadReleaseFile(
+                        releaseMeta.manifest.url,
+                        releaseMeta.manifest.filename,
+                        'text'
+                      )
+                    }
+                    className="min-h-[58px] px-3.5 py-2.5 rounded-xl bg-[#1b1b26] hover:bg-[#252534] disabled:opacity-60 border border-[#2f2f40] text-[#e4e4ea] flex items-center gap-2.5 transition-colors text-left"
                   >
                     <FileText className="w-4 h-4 shrink-0 text-[#fcd34d]" />
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold truncate">Manifest ตรวจสอบ</div>
+                      <div className="text-xs font-semibold truncate">
+                        {downloadingFile === releaseMeta.manifest.filename
+                          ? 'กำลังดาวน์โหลด...'
+                          : 'Manifest ตรวจสอบ'}
+                      </div>
                       <div className="text-[10px] text-[#9898a3] font-mono truncate">
                         {releaseMeta.manifest.filename}
                       </div>
                     </div>
-                  </a>
+                  </button>
                 </div>
 
                 <p className="text-[11px] text-[#8e8e9c] leading-relaxed">

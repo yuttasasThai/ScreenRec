@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Film,
   Maximize2,
   Minimize2,
   Pause,
+  PictureInPicture2,
   Play,
   RotateCcw,
   Trash2,
@@ -11,7 +12,13 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { FitMode } from '../types/studio';
+import {
+  MAX_RECORDING_SECONDS,
+  VIDEO_RES_ORDER,
+  VIDEO_RES_PRESETS,
+  type FitMode,
+  type VideoResId,
+} from '../types/studio';
 import { formatTime } from '../utils/media';
 
 interface ClipPaneProps {
@@ -20,11 +27,19 @@ interface ClipPaneProps {
   clipName: string | null;
   fit: FitMode;
   sideLabel: string;
+  clipIndexLabel?: string;
+  resolutionBadge?: string;
+  resolution?: VideoResId;
+  onResolutionChange?: (res: VideoResId) => void;
   isRecording: boolean;
   audioEnabled: boolean;
+  speakerVolume?: number;
+  onSpeakerVolumeChange?: (volume: number) => void;
   onToggleAudio: () => void;
   onToggleFit: () => void;
   onSelectFile: (file: File) => void;
+  onSelectMultipleFiles?: (files: File[]) => void;
+  onFloatWindow?: () => void;
   onRemoveClip: () => void;
   onMetadataDimensions?: (dims: { width: number; height: number } | null) => void;
 }
@@ -35,11 +50,19 @@ export function ClipPane({
   clipName,
   fit,
   sideLabel,
+  clipIndexLabel = 'คลิป',
+  resolutionBadge,
+  resolution = 'vga',
+  onResolutionChange,
   isRecording,
   audioEnabled,
+  speakerVolume = 1,
+  onSpeakerVolumeChange,
   onToggleAudio,
   onToggleFit,
   onSelectFile,
+  onSelectMultipleFiles,
+  onFloatWindow,
   onRemoveClip,
   onMetadataDimensions,
 }: ClipPaneProps) {
@@ -51,14 +74,24 @@ export function ClipPane({
   const [duration, setDuration] = useState(0);
   const [isLooping, setIsLooping] = useState(false);
 
+  // Sync speaker volume directly to the video element in real time
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(1, speakerVolume));
+    el.volume = clamped;
+  }, [clipUrl, speakerVolume, videoRef]);
+
   const openPicker = () => {
     inputRef.current?.click();
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      onSelectFile(file);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length > 1 && onSelectMultipleFiles) {
+      onSelectMultipleFiles(files);
+    } else if (files[0]) {
+      onSelectFile(files[0]);
     }
     e.target.value = '';
   };
@@ -76,9 +109,11 @@ export function ClipPane({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragging(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('video/')) {
-      onSelectFile(file);
+    const files = Array.from(e.dataTransfer.files ?? []).filter((f) => f.type.startsWith('video/'));
+    if (files.length > 1 && onSelectMultipleFiles) {
+      onSelectMultipleFiles(files);
+    } else if (files[0]) {
+      onSelectFile(files[0]);
     }
   };
 
@@ -124,6 +159,7 @@ export function ClipPane({
         ref={inputRef}
         type="file"
         accept="video/*"
+        multiple={Boolean(onSelectMultipleFiles)}
         className="hidden"
         onChange={handleFileChange}
       />
@@ -141,6 +177,7 @@ export function ClipPane({
             onClick={togglePlay}
             onLoadedMetadata={(e) => {
               const vid = e.currentTarget;
+              vid.volume = Math.max(0, Math.min(1, speakerVolume));
               setDuration(Number.isFinite(vid.duration) ? vid.duration : 0);
               lastUiTimeRef.current = 0;
               setCurrentTime(0);
@@ -168,9 +205,14 @@ export function ClipPane({
           <div className="pointer-events-none absolute inset-x-0 top-0 p-2.5 sm:p-4 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-start justify-between gap-1.5">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-white/95 drop-shadow-sm whitespace-nowrap">
-                <span>คลิป</span>
+                <span>{clipIndexLabel}</span>
                 <span aria-hidden="true" className="text-white/45">·</span>
                 <span className="text-white/75">{sideLabel}</span>
+                {resolutionBadge && (
+                  <span className="font-mono text-[10px] text-[#38bdf8] bg-black/50 px-1.5 py-0.5 rounded">
+                    {resolutionBadge}
+                  </span>
+                )}
               </div>
               {clipName && (
                 <p className="text-[10px] sm:text-[11px] text-white/65 truncate max-w-[90px] sm:max-w-[200px] mt-0.5">
@@ -180,6 +222,17 @@ export function ClipPane({
             </div>
 
             <div className="pointer-events-auto flex items-center gap-1 shrink-0">
+              {onFloatWindow && (
+                <button
+                  type="button"
+                  onClick={onFloatWindow}
+                  className="min-h-[32px] min-w-[32px] sm:min-h-[34px] sm:min-w-[34px] flex items-center justify-center rounded-lg bg-black/55 hover:bg-black/80 text-white/90 transition-colors backdrop-blur-sm"
+                  title="แยกเป็นหน้าต่างลอย (ลากและปรับขนาดได้)"
+                  aria-label="แยกเป็นหน้าต่างลอย"
+                >
+                  <PictureInPicture2 className="w-3.5 h-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={openPicker}
@@ -259,10 +312,10 @@ export function ClipPane({
                   type="button"
                   onClick={onToggleAudio}
                   className="min-h-[32px] min-w-[32px] sm:min-h-[36px] sm:min-w-[36px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/85 hover:text-white transition-colors shrink-0"
-                  title={audioEnabled ? 'ปิดเสียงคลิป' : 'เปิดเสียงคลิป'}
-                  aria-label={audioEnabled ? 'ปิดเสียงคลิป' : 'เปิดเสียงคลิป'}
+                  title={audioEnabled && speakerVolume > 0 ? 'ปิดเสียงคลิป' : 'เปิดเสียงคลิป'}
+                  aria-label={audioEnabled && speakerVolume > 0 ? 'ปิดเสียงคลิป' : 'เปิดเสียงคลิป'}
                 >
-                  {audioEnabled ? (
+                  {audioEnabled && speakerVolume > 0 ? (
                     <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   ) : (
                     <VolumeX className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#f87171]" />
@@ -289,6 +342,72 @@ export function ClipPane({
                 </span>
               </span>
             </div>
+
+            {onSpeakerVolumeChange && (
+              <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-black/50 backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={onToggleAudio}
+                  className="text-white/90 hover:text-white shrink-0"
+                  aria-label={audioEnabled && speakerVolume > 0 ? 'ปิดเสียงลำโพงคลิป' : 'เปิดเสียงลำโพงคลิป'}
+                >
+                  {audioEnabled && speakerVolume > 0 ? (
+                    <Volume2 className="w-3.5 h-3.5 text-[#38bdf8]" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-[#f87171]" />
+                  )}
+                </button>
+                <span className="text-[10px] text-white/80 whitespace-nowrap shrink-0 hidden sm:inline">
+                  ลำโพงวีดีโอ
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={audioEnabled ? Math.round(speakerVolume * 100) : 0}
+                  onChange={(e) => {
+                    const pct = Number(e.target.value);
+                    if (!audioEnabled && pct > 0) onToggleAudio();
+                    onSpeakerVolumeChange(pct / 100);
+                  }}
+                  aria-label={`ระดับเสียงลำโพง${clipIndexLabel}`}
+                  className="flex-1 min-w-0 h-1.5 rounded-lg bg-white/25 accent-[#38bdf8] cursor-pointer"
+                />
+                <span className="font-mono text-[10px] tabular-nums text-white/90 w-8 text-right shrink-0">
+                  {audioEnabled ? Math.round(speakerVolume * 100) : 0}%
+                </span>
+              </div>
+            )}
+
+            {onResolutionChange && (
+              <div
+                className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-black/50 backdrop-blur-sm overflow-x-auto"
+                role="group"
+                aria-label={`ความละเอียด${clipIndexLabel}`}
+              >
+                <span className="text-[10px] text-white/70 whitespace-nowrap shrink-0 hidden sm:inline pr-0.5">
+                  ความชัด
+                </span>
+                {VIDEO_RES_ORDER.map((opt) => {
+                  const active = resolution === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => onResolutionChange(opt)}
+                      className={`flex-1 min-w-[28px] h-5 px-0.5 rounded font-mono text-[8px] sm:text-[10px] font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#38bdf8] text-[#081018]'
+                          : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {VIDEO_RES_PRESETS[opt].label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </>
       ) : (
@@ -330,7 +449,9 @@ export function ClipPane({
             <span>เลือกวีดีโอ</span>
           </span>
 
-          <p className="text-[10px] sm:text-[11px] text-[#6d6d7a] mt-3 sm:mt-4">MP4 · MOV · WebM</p>
+          <p className="text-[10px] sm:text-[11px] text-[#6d6d7a] mt-3 sm:mt-4">
+            MP4 · MOV · WebM · ไม่เกิน {MAX_RECORDING_SECONDS} วินาที
+          </p>
         </div>
       )}
     </section>

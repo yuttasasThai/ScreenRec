@@ -4,6 +4,8 @@ import {
   FlipHorizontal2,
   Loader2,
   Maximize2,
+  Mic,
+  MicOff,
   Minimize2,
   Pause,
   PictureInPicture2,
@@ -11,10 +13,20 @@ import {
   RefreshCw,
   RotateCcw,
   SwitchCamera,
+  Upload,
   Video,
   VideoOff,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
-import type { CameraFacing, CameraStatus, FitMode } from '../types/studio';
+import {
+  VIDEO_RES_ORDER,
+  VIDEO_RES_PRESETS,
+  type CameraFacing,
+  type CameraStatus,
+  type FitMode,
+  type VideoResId,
+} from '../types/studio';
 
 interface CameraPaneProps {
   videoRef: React.RefObject<HTMLVideoElement | null>;
@@ -27,6 +39,14 @@ interface CameraPaneProps {
   fit: FitMode;
   sideLabel: string;
   fallbackClipUrl: string | null;
+  fallbackResolution?: VideoResId;
+  onFallbackResolutionChange?: (res: VideoResId) => void;
+  micEnabled?: boolean;
+  micVolume?: number; // 0..2
+  cameraSpeakerVolume?: number; // 0..1
+  onToggleMic?: () => void;
+  onMicVolumeChange?: (val: number) => void;
+  onCameraSpeakerVolumeChange?: (val: number) => void;
   onToggleFacing: () => void;
   onSelectFacing: (facing: CameraFacing) => void;
   onToggleMirror: () => void;
@@ -48,6 +68,14 @@ export function CameraPane({
   fit,
   sideLabel,
   fallbackClipUrl,
+  fallbackResolution = 'vga',
+  onFallbackResolutionChange,
+  micEnabled = true,
+  micVolume = 1,
+  cameraSpeakerVolume = 0,
+  onToggleMic,
+  onMicVolumeChange,
+  onCameraSpeakerVolumeChange,
   onToggleFacing,
   onSelectFacing,
   onToggleMirror,
@@ -58,6 +86,7 @@ export function CameraPane({
   onFloatWindow,
 }: CameraPaneProps) {
   const captureInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const [fallbackPlaying, setFallbackPlaying] = useState(false);
 
   const usingFallbackVideo = Boolean(fallbackClipUrl) && status !== 'active';
@@ -121,12 +150,19 @@ export function CameraPane({
       aria-label="ฝั่งกล้องวีดีโอ"
       className="relative w-full h-full bg-[#111116] overflow-hidden select-none"
     >
-      {/* Hidden native mobile camera capture input (works even when iframe blocks getUserMedia) */}
+      {/* Hidden native mobile camera capture input & video-replace-camera file picker */}
       <input
         ref={captureInputRef}
         type="file"
         accept="video/*"
         capture={facing}
+        className="hidden"
+        onChange={handleCaptureChange}
+      />
+      <input
+        ref={videoFileInputRef}
+        type="file"
+        accept="video/*"
         className="hidden"
         onChange={handleCaptureChange}
       />
@@ -168,6 +204,16 @@ export function CameraPane({
             </div>
 
             <div className="pointer-events-auto flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => videoFileInputRef.current?.click()}
+                className="min-h-[34px] px-2.5 flex items-center gap-1 rounded-lg bg-[#2a1f10]/90 hover:bg-[#3b2c15] border border-[#614722] text-[#fde68a] text-[11px] font-medium transition-colors backdrop-blur-sm whitespace-nowrap"
+                title="เปลี่ยนจากกล้องเป็นไฟล์วีดีโอเพื่อบันทึก 4 วีดีโอพร้อมกัน"
+                aria-label="เปลี่ยนจากกล้องเป็นวีดีโอ"
+              >
+                <Upload className="w-3.5 h-3.5 shrink-0" />
+                <span>กล้อง→วีดีโอ</span>
+              </button>
               {onFloatWindow && (
                 <button
                   type="button"
@@ -206,16 +252,96 @@ export function CameraPane({
             </div>
           </div>
 
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2.5 sm:p-4 bg-gradient-to-t from-black/75 via-black/30 to-transparent flex items-center justify-end">
-            <button
-              type="button"
-              onClick={onToggleFacing}
-              className="pointer-events-auto min-h-[36px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-lg bg-black/55 hover:bg-black/80 text-white text-[11px] sm:text-xs font-medium transition-colors backdrop-blur-sm whitespace-nowrap"
-              aria-label="สลับกล้องหน้าหรือกล้องหลัง"
-            >
-              <SwitchCamera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
-              <span>{facing === 'user' ? 'กล้องหลัง' : 'กล้องหน้า'}</span>
-            </button>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 p-2 sm:p-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col gap-1.5">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onToggleFacing}
+                className="pointer-events-auto min-h-[32px] sm:min-h-[34px] px-2.5 sm:px-3 flex items-center gap-1.5 rounded-lg bg-black/55 hover:bg-black/80 text-white text-[11px] sm:text-xs font-medium transition-colors backdrop-blur-sm whitespace-nowrap"
+                aria-label="สลับกล้องหน้าหรือกล้องหลัง"
+              >
+                <SwitchCamera className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span>{facing === 'user' ? 'กล้องหลัง' : 'กล้องหน้า'}</span>
+              </button>
+            </div>
+
+            {(onMicVolumeChange || onCameraSpeakerVolumeChange) && (
+              <div className="pointer-events-auto flex flex-col gap-1 p-1.5 rounded-lg bg-black/55 backdrop-blur-sm">
+                {onMicVolumeChange && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={onToggleMic}
+                      className="text-white/90 hover:text-white shrink-0"
+                      title={micEnabled && micVolume > 0 ? 'ปิดเสียงไมค์กล้อง' : 'เปิดเสียงไมค์กล้อง'}
+                      aria-label={micEnabled && micVolume > 0 ? 'ปิดเสียงไมค์กล้อง' : 'เปิดเสียงไมค์กล้อง'}
+                    >
+                      {micEnabled && micVolume > 0 ? (
+                        <Mic className="w-3.5 h-3.5 text-[#22c55e]" />
+                      ) : (
+                        <MicOff className="w-3.5 h-3.5 text-[#f87171]" />
+                      )}
+                    </button>
+                    <span className="text-[10px] text-white/80 whitespace-nowrap shrink-0 hidden sm:inline w-10">
+                      ไมค์
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={200}
+                      step={5}
+                      value={micEnabled ? Math.round(micVolume * 100) : 0}
+                      onChange={(e) => {
+                        const pct = Number(e.target.value);
+                        if (!micEnabled && pct > 0) onToggleMic?.();
+                        onMicVolumeChange(pct / 100);
+                      }}
+                      aria-label="ระดับเสียงไมค์ของกล้อง"
+                      className="flex-1 min-w-0 h-1.5 rounded-lg bg-white/25 accent-[#22c55e] cursor-pointer"
+                    />
+                    <span className="font-mono text-[10px] tabular-nums text-white/90 w-9 text-right shrink-0">
+                      {micEnabled ? Math.round(micVolume * 100) : 0}%
+                    </span>
+                  </div>
+                )}
+
+                {onCameraSpeakerVolumeChange && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCameraSpeakerVolumeChange(cameraSpeakerVolume > 0 ? 0 : 0.6)
+                      }
+                      className="text-white/90 hover:text-white shrink-0"
+                      title={cameraSpeakerVolume > 0 ? 'ปิดลำโพงกล้อง' : 'เปิดลำโพงกล้อง (แนะนำใส่หูฟัง)'}
+                      aria-label={cameraSpeakerVolume > 0 ? 'ปิดลำโพงกล้อง' : 'เปิดลำโพงกล้อง'}
+                    >
+                      {cameraSpeakerVolume > 0 ? (
+                        <Volume2 className="w-3.5 h-3.5 text-[#f59e0b]" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-white/55" />
+                      )}
+                    </button>
+                    <span className="text-[10px] text-white/80 whitespace-nowrap shrink-0 hidden sm:inline w-10">
+                      ลำโพง
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(cameraSpeakerVolume * 100)}
+                      onChange={(e) => onCameraSpeakerVolumeChange(Number(e.target.value) / 100)}
+                      aria-label="ระดับเสียงลำโพงของกล้อง"
+                      className="flex-1 min-w-0 h-1.5 rounded-lg bg-white/25 accent-[#f59e0b] cursor-pointer"
+                    />
+                    <span className="font-mono text-[10px] tabular-nums text-white/90 w-9 text-right shrink-0">
+                      {Math.round(cameraSpeakerVolume * 100)}%
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </>
       )}
@@ -233,12 +359,20 @@ export function CameraPane({
             <div className="pointer-events-auto flex items-center gap-1 shrink-0">
               <button
                 type="button"
+                onClick={() => videoFileInputRef.current?.click()}
+                className="min-h-[34px] px-2 flex items-center gap-1 rounded-lg bg-black/55 hover:bg-black/80 text-white/90 text-[11px] font-medium backdrop-blur-sm whitespace-nowrap"
+                title="เปลี่ยนไฟล์วีดีโอ"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">เปลี่ยนคลิป</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => captureInputRef.current?.click()}
-                className="min-h-[34px] px-2.5 flex items-center gap-1 rounded-lg bg-black/55 hover:bg-black/80 text-white/90 text-[11px] font-medium backdrop-blur-sm whitespace-nowrap"
+                className="min-h-[34px] px-2 flex items-center gap-1 rounded-lg bg-black/55 hover:bg-black/80 text-white/90 text-[11px] font-medium backdrop-blur-sm whitespace-nowrap"
                 title="ถ่ายคลิปกล้องใหม่"
               >
                 <Video className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">ถ่ายใหม่</span>
               </button>
               <button
                 type="button"
@@ -251,27 +385,86 @@ export function CameraPane({
             </div>
           </div>
 
-          <div className="absolute inset-x-0 bottom-0 p-2.5 sm:p-4 bg-gradient-to-t from-black/80 via-black/35 to-transparent flex items-center gap-1">
-            <button
-              type="button"
-              onClick={toggleFallbackPlay}
-              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors"
-              aria-label={fallbackPlaying ? 'หยุดชั่วคราว' : 'เล่น'}
-            >
-              {fallbackPlaying ? (
-                <Pause className="w-3.5 h-3.5 fill-current" />
-              ) : (
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={restartFallback}
-              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/85 transition-colors"
-              aria-label="เล่นใหม่ตั้งแต่ต้น"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+          <div className="absolute inset-x-0 bottom-0 p-2 sm:p-4 bg-gradient-to-t from-black/85 via-black/45 to-transparent flex flex-col gap-1.5">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleFallbackPlay}
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-white/15 hover:bg-white/25 text-white transition-colors"
+                aria-label={fallbackPlaying ? 'หยุดชั่วคราว' : 'เล่น'}
+              >
+                {fallbackPlaying ? (
+                  <Pause className="w-3.5 h-3.5 fill-current" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={restartFallback}
+                className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg hover:bg-white/15 text-white/85 transition-colors"
+                aria-label="เล่นใหม่ตั้งแต่ต้น"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {onCameraSpeakerVolumeChange && (
+              <div className="flex items-center gap-1.5 px-1.5 py-1 rounded-lg bg-black/55 backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => onCameraSpeakerVolumeChange(cameraSpeakerVolume > 0 ? 0 : 0.8)}
+                  className="text-white/90 shrink-0"
+                  aria-label="เปิดหรือปิดเสียงลำโพงคลิปกล้อง"
+                >
+                  {cameraSpeakerVolume > 0 ? (
+                    <Volume2 className="w-3.5 h-3.5 text-[#f59e0b]" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-[#f87171]" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={Math.round(cameraSpeakerVolume * 100)}
+                  onChange={(e) => onCameraSpeakerVolumeChange(Number(e.target.value) / 100)}
+                  aria-label="ระดับเสียงลำโพงคลิปกล้อง"
+                  className="flex-1 min-w-0 h-1.5 rounded-lg bg-white/25 accent-[#f59e0b] cursor-pointer"
+                />
+                <span className="font-mono text-[10px] tabular-nums text-white/90 w-9 text-right shrink-0">
+                  {Math.round(cameraSpeakerVolume * 100)}%
+                </span>
+              </div>
+            )}
+            {onFallbackResolutionChange && (
+              <div
+                className="flex items-center gap-1 px-1.5 py-1 rounded-lg bg-black/55 backdrop-blur-sm overflow-x-auto"
+                role="group"
+                aria-label="ความละเอียดคลิปแทนกล้อง"
+              >
+                <span className="text-[10px] text-white/70 whitespace-nowrap shrink-0 hidden sm:inline pr-0.5">
+                  ความชัด
+                </span>
+                {VIDEO_RES_ORDER.map((opt) => {
+                  const active = fallbackResolution === opt;
+                  return (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => onFallbackResolutionChange(opt)}
+                      className={`flex-1 min-w-[28px] h-5 px-0.5 rounded font-mono text-[8px] sm:text-[10px] font-medium transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#f59e0b] text-[#0c0c0e]'
+                          : 'bg-white/10 text-white/80 hover:bg-white/20'
+                      }`}
+                    >
+                      {VIDEO_RES_PRESETS[opt].label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </>
       )}
@@ -355,17 +548,27 @@ export function CameraPane({
             <span>{status === 'error' ? 'ลองเปิดอีกครั้ง' : `เปิด${facingLabel}`}</span>
           </button>
 
-          {/* Secondary mobile native camera capture fallback when live permission is blocked */}
-          {status === 'error' && (
+          <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
             <button
               type="button"
-              onClick={() => captureInputRef.current?.click()}
-              className="mt-2 inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1d1d26] hover:bg-[#262632] border border-[#2f2f3c] text-[#e4e4ea] text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              onClick={() => videoFileInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1d1d26] hover:bg-[#262632] border border-[#2f2f3c] text-[#e4e4ea] text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0"
             >
-              <Video className="w-3.5 h-3.5 shrink-0" />
-              <span>ถ่ายจากกล้องมือถือ</span>
+              <Upload className="w-3.5 h-3.5 shrink-0 text-[#38bdf8]" />
+              <span>เลือกวีดีโอแทนกล้อง</span>
             </button>
-          )}
+
+            {status === 'error' && (
+              <button
+                type="button"
+                onClick={() => captureInputRef.current?.click()}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-[#1d1d26] hover:bg-[#262632] border border-[#2f2f3c] text-[#e4e4ea] text-[11px] sm:text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              >
+                <Video className="w-3.5 h-3.5 shrink-0" />
+                <span>ถ่ายจากกล้องมือถือ</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
     </section>

@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from 'lucide-react';
 import {
   CAMERA_RES_PRESETS,
+  VIDEO_RES_ORDER,
   VIDEO_RES_PRESETS,
   type AspectPresetId,
   type CameraResId,
@@ -15,16 +16,17 @@ interface ResolutionModalProps {
   videoResId: VideoResId;
   fps: RecordingFps;
   clipDimensions: { width: number; height: number } | null;
+  loadedClipCount?: number;
   disabled?: boolean;
   onCameraResChange: (id: CameraResId) => void;
   onVideoResChange: (id: VideoResId) => void;
   onFpsChange: (fps: RecordingFps) => void;
+  onLowerAllClips?: (id: VideoResId) => void;
   onClose: () => void;
 }
 
 const CAMERA_RES_ORDER: CameraResId[] = ['360p', '480p', '720p', '1080p'];
-const VIDEO_RES_ORDER: VideoResId[] = ['480p', '720p', '1080p'];
-const FPS_ORDER: RecordingFps[] = [24, 30];
+const FPS_ORDER: RecordingFps[] = [15, 24, 30];
 
 export function ResolutionModal({
   isOpen,
@@ -33,10 +35,12 @@ export function ResolutionModal({
   videoResId,
   fps,
   clipDimensions,
+  loadedClipCount = 0,
   disabled = false,
   onCameraResChange,
   onVideoResChange,
   onFpsChange,
+  onLowerAllClips,
   onClose,
 }: ResolutionModalProps) {
   if (!isOpen) return null;
@@ -118,7 +122,7 @@ export function ResolutionModal({
                 {activeVidDims.width}×{activeVidDims.height} · {activeVidPreset.bitrateLabel}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0e0e12] border border-[#24242d]">
+            <div className="grid grid-cols-6 gap-1 p-1 rounded-xl bg-[#0e0e12] border border-[#24242d]">
               {VIDEO_RES_ORDER.map((id) => {
                 const active = videoResId === id;
                 return (
@@ -127,7 +131,7 @@ export function ResolutionModal({
                     type="button"
                     disabled={disabled}
                     onClick={() => onVideoResChange(id)}
-                    className={`min-h-[38px] rounded-lg font-mono text-xs font-medium transition-colors disabled:opacity-40 ${
+                    className={`min-h-[38px] rounded-lg font-mono text-[11px] font-medium transition-colors disabled:opacity-40 ${
                       active
                         ? 'bg-[#2a2a36] text-white'
                         : 'text-[#9898a3] hover:text-white'
@@ -146,10 +150,14 @@ export function ResolutionModal({
             <div className="flex items-baseline justify-between gap-2">
               <label className="text-sm font-medium text-[#f4f4f6]">อัตราเฟรม (FPS)</label>
               <span className="text-xs text-[#9898a3]">
-                {fps === 24 ? 'ลื่นและเบาเครื่องกว่า' : 'การเคลื่อนไหวนุ่มนวล'}
+                {fps === 15
+                  ? 'ประหยัดเครื่องสุด (เหมาะเปิด 3–4 วีดีโอ)'
+                  : fps === 24
+                  ? 'ลื่นและเบาเครื่องกว่า'
+                  : 'การเคลื่อนไหวนุ่มนวล'}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#0e0e12] border border-[#24242d]">
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#0e0e12] border border-[#24242d]">
               {FPS_ORDER.map((val) => {
                 const active = fps === val;
                 return (
@@ -176,31 +184,53 @@ export function ResolutionModal({
             <div className="text-xs text-[#9898a3] min-w-0">
               {clipDimensions ? (
                 <span className="font-mono tabular-nums">
-                  คลิปต้นฉบับ {clipDimensions.width}×{clipDimensions.height}
+                  คลิปหลัก {clipDimensions.width}×{clipDimensions.height}
+                  {loadedClipCount > 1 ? ` · รวม ${loadedClipCount}/4 ไฟล์` : ''}
                 </span>
+              ) : loadedClipCount > 0 ? (
+                <span>โหลดแล้ว {loadedClipCount}/4 วีดีโอ</span>
               ) : (
                 <span>ยังไม่ได้โหลดคลิปวีดีโอ</span>
               )}
-              {isHeavyClip && (
+              {(isHeavyClip || loadedClipCount >= 2) && (
                 <p className="text-[#fcd34d] text-[11px] mt-0.5">
-                  ไฟล์ต้นฉบับละเอียดสูงมาก (4K) แนะนำปรับเป็น 360p/480p
+                  {loadedClipCount >= 2
+                    ? `เปิด ${loadedClipCount} วีดีโอพร้อมกัน แนะนำ 144p / 240p ที่ 15fps เพื่อลดการกระตุก`
+                    : 'ไฟล์ต้นฉบับละเอียดสูงมาก แนะนำปรับเป็น VGA หรือต่ำกว่า'}
                 </p>
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                onCameraResChange('360p');
-                if (!disabled) {
-                  onVideoResChange('480p');
-                  onFpsChange(24);
-                }
-              }}
-              className="min-h-[36px] px-3 rounded-lg bg-[#1e1e28] hover:bg-[#2a2a36] border border-[#30303e] text-[#f4f4f6] text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
-            >
-              โหมดลื่นสุด
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  onCameraResChange('360p');
+                  onLowerAllClips?.('144p');
+                  if (!disabled) {
+                    onVideoResChange('144p');
+                    onFpsChange(15);
+                  }
+                }}
+                className="min-h-[36px] px-2.5 rounded-lg bg-[#2a1f10] hover:bg-[#3a2a14] border border-[#5a421e] text-[#fde68a] text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+              >
+                ต่ำสุด 144p
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onCameraResChange('480p');
+                  onLowerAllClips?.('vga');
+                  if (!disabled) {
+                    onVideoResChange('vga');
+                    onFpsChange(15);
+                  }
+                }}
+                className="min-h-[36px] px-2.5 rounded-lg bg-[#1e1e28] hover:bg-[#2a2a36] border border-[#30303e] text-[#f4f4f6] text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+              >
+                VGA
+              </button>
+            </div>
           </div>
         </div>
       </div>
