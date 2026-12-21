@@ -21,7 +21,9 @@ import {
   db,
   handleFirestoreError,
   isVerifiedBootstrappedAdmin,
+  resolveGoogleRedirectResult,
   signInAdminWithGoogle,
+  signInAdminWithGoogleRedirect,
   signOutFirebase,
 } from '../firebase';
 import { addDaysToExpiry, isBranchExpired, type BranchRecord } from '../types/branch';
@@ -112,12 +114,37 @@ export function useBranchStore(activeBranchSlug: string | null) {
     branchesRef.current = branches;
   }, [branches]);
 
-  // 1) Observe Firebase Auth readiness
+  // 1) Observe Firebase Auth readiness and handle returning Google Redirect sign-in
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
       setFirebaseUser(user);
       setAuthReady(true);
     });
+
+    resolveGoogleRedirectResult()
+      .then(async (redirectUser) => {
+        if (!redirectUser) return;
+        if (!isVerifiedBootstrappedAdmin(redirectUser)) {
+          await signOutFirebase();
+          setCloudError(
+            `บัญชีนี้ไม่มีสิทธิ์ผู้ดูแลระบบ กรุณาเข้าสู่ระบบด้วย ${BOOTSTRAPPED_ADMIN_EMAIL}`
+          );
+        }
+      })
+      .catch((err) => {
+        const code = (err as { code?: string })?.code ?? '';
+        if (code && code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') {
+          const host = typeof window !== 'undefined' ? window.location.hostname : '';
+          if (code === 'auth/unauthorized-domain') {
+            setCloudError(
+              `โดเมน "${host}" ยังไม่ได้รับอนุญาตใน Firebase กรุณาเพิ่มใน Firebase Console → Authentication → Settings → Authorized domains`
+            );
+          } else {
+            setCloudError(`เข้าสู่ระบบ Google ไม่สำเร็จ (${code})`);
+          }
+        }
+      });
+
     return unsub;
   }, []);
 
@@ -252,6 +279,25 @@ export function useBranchStore(activeBranchSlug: string | null) {
     return () => window.clearInterval(interval);
   }, [activeBranchDoc, activeBranchSlug]);
 
+  const formatGoogleAuthError = useCallback((code: string): string => {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (code === 'auth/unauthorized-domain') {
+      return `โดเมน "${host}" ยังไม่ได้รับอนุญาตใน Firebase — ให้ไปที่ Firebase Console → Authentication → Settings → Authorized domains แล้วเพิ่ม "${host}" จากนั้นรีเฟรชหน้านี้`;
+    }
+    if (code === 'auth/popup-blocked') {
+      return 'เบราว์เซอร์บล็อกป๊อปอัป กรุณากดปุ่ม "เข้าสู่ระบบแบบมือถือ (Redirect)" ด้านล่างแทน';
+    }
+    if (code === 'auth/operation-not-supported-in-this-environment') {
+      return 'อุปกรณ์นี้ไม่รองรับหน้าต่างป๊อปอัป กรุณากดปุ่ม "เข้าสู่ระบบแบบมือถือ (Redirect)" แทน';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'เชื่อมต่อเครือข่ายไม่สำเร็จ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่';
+    }
+    return code
+      ? `ไม่สามารถเข้าสู่ระบบ Google ได้ (${code}) ลองกดปุ่ม "เข้าสู่ระบบแบบมือถือ (Redirect)" แทน`
+      : 'ไม่สามารถเข้าสู่ระบบ Google ได้ กรุณาลองกดปุ่ม "เข้าสู่ระบบแบบมือถือ (Redirect)" แทน';
+  }, []);
+
   const connectAdminGoogle = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
     setCloudError(null);
     try {
@@ -268,11 +314,24 @@ export function useBranchStore(activeBranchSlug: string | null) {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         return { ok: false };
       }
-      const msg = 'ไม่สามารถเข้าสู่ระบบ Google ได้ กรุณาอนุญาตป๊อปอัปแล้วลองใหม่';
+      const msg = formatGoogleAuthError(code);
       setCloudError(msg);
       return { ok: false, error: msg };
     }
-  }, []);
+  }, [formatGoogleAuthError]);
+
+  const connectAdminGoogleRedirect = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    setCloudError(null);
+    try {
+      await signInAdminWithGoogleRedirect();
+      return { ok: true };
+    } catch (err) {
+      const code = (err as { code?: string })?.code ?? '';
+      const msg = formatGoogleAuthError(code);
+      setCloudError(msg);
+      return { ok: false, error: msg };
+    }
+  }, [formatGoogleAuthError]);
 
   const disconnectAdminGoogle = useCallback(async () => {
     await signOutFirebase();
@@ -560,6 +619,7 @@ export function useBranchStore(activeBranchSlug: string | null) {
     expiryEpoch,
     expiredAlertIds,
     connectAdminGoogle,
+    connectAdminGoogleRedirect,
     disconnectAdminGoogle,
     createBranch,
     toggleInstantExpire,
